@@ -4,6 +4,7 @@
         "config:recommended"
     ],
     "minimumReleaseAge": "2 days",
+    "minimumReleaseAgePackageManagerSync": true,
     "packageRules": [
         {
             "matchUpdateTypes": [
