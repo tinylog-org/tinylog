@@ -53,6 +53,7 @@ public final class RollingFileWriter extends AbstractFormatPatternWriter {
 	private final DynamicPath linkToLatest;
 	private final Charset charset;
 
+	private final Object writeLock = new Object();
 	private ByteArrayWriter writer;
 
 	/**
@@ -118,7 +119,7 @@ public final class RollingFileWriter extends AbstractFormatPatternWriter {
 		if (writingThread) {
 			internalWrite(data);
 		} else {
-			synchronized (writer) {
+			synchronized (writeLock) {
 				internalWrite(data);
 			}
 		}
@@ -129,7 +130,7 @@ public final class RollingFileWriter extends AbstractFormatPatternWriter {
 		if (writingThread) {
 			internalFlush();
 		} else {
-			synchronized (writer) {
+			synchronized (writeLock) {
 				internalFlush();
 			}
 		}
@@ -140,7 +141,7 @@ public final class RollingFileWriter extends AbstractFormatPatternWriter {
 		if (writingThread) {
 			internalClose();
 		} else {
-			synchronized (writer) {
+			synchronized (writeLock) {
 				internalClose();
 			}
 		}
