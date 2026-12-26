@@ -16,8 +16,18 @@ package org.tinylog.writers;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import org.junit.After;
 import org.junit.Rule;
@@ -576,6 +586,69 @@ public final class RollingFileWriterTest {
 
 		assertThat(FileSystem.readFile(barFile)).isEqualTo("Hello World!" + NEW_LINE);
 		assertThat(FileSystem.readFile(bazFile)).isEqualTo("Goodbye!" + NEW_LINE);
+	}
+
+	/**
+	 * Verifies that concurrent threads neither lose nor duplicate log entries, if the writer rolls over to a new file
+	 * while entries are being written.
+	 *
+	 * @throws Exception
+	 *             Failed access to temporary folder or files, or a logging thread failed
+	 */
+	@Test
+	public void concurrentWritingAcrossRollovers() throws Exception {
+		final int threads = 8;
+		final int entriesPerThread = 1500;
+
+		Map<String, String> properties = new HashMap<>();
+		properties.put("file", new File(folder.getRoot(), "log_{count}.txt").getAbsolutePath());
+		properties.put("format", "{message}");
+		properties.put("policies", "size: 2KB");
+		properties.put("buffered", "true");
+
+		final RollingFileWriter writer = new RollingFileWriter(properties);
+		final CountDownLatch start = new CountDownLatch(1);
+		ExecutorService executor = Executors.newFixedThreadPool(threads);
+		try {
+			List<Future<?>> futures = new ArrayList<>();
+			for (int thread = 0; thread < threads; ++thread) {
+				final int id = thread;
+				futures.add(executor.submit(new Callable<Void>() {
+
+					@Override
+					public Void call() throws Exception {
+						start.await();
+						for (int index = 0; index < entriesPerThread; ++index) {
+							String message = String.format("%02d-%05d", id, index);
+							writer.write(LogEntryBuilder.empty().message(message).create());
+						}
+						return null;
+					}
+
+				}));
+			}
+			start.countDown();
+			for (Future<?> future : futures) {
+				future.get();
+			}
+		} finally {
+			executor.shutdown();
+			writer.close();
+		}
+
+		Set<String> found = new HashSet<>();
+		int count = 0;
+		for (File file : Objects.requireNonNull(folder.getRoot().listFiles())) {
+			for (String line : FileSystem.readFile(file.getAbsolutePath()).split(NEW_LINE)) {
+				if (!line.isEmpty()) {
+					found.add(line);
+					++count;
+				}
+			}
+		}
+
+		assertThat(count).as("written lines").isEqualTo(threads * entriesPerThread);
+		assertThat(found).as("distinct lines").hasSize(threads * entriesPerThread);
 	}
 
 	/**
